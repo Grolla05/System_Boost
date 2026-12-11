@@ -28,6 +28,20 @@ def _protected_paths():
     return set()
 
 
+def _is_protected(entry, protected):
+    """True if this directory entry is one of the protected paths.
+
+    realpath() opens a handle per call and costs ~0.4 ms on Windows, which used to dominate
+    scans of big temp trees. Only an entry whose name matches a protected dir's name can be
+    one of them, so the cheap name check rules out almost everything before realpath runs."""
+    if not protected:
+        return False
+    name = os.path.normcase(entry.name)
+    if not any(os.path.basename(p) == name for p in protected):
+        return False
+    return _norm(entry.path) in protected
+
+
 def _attributes(entry):
     return getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0)
 
@@ -75,7 +89,7 @@ def get_dir_size(path, protected=frozenset(), cutoff=None):
                 info = entry.stat()
                 if not _is_recent(info, cutoff):
                     total += info.st_size
-            elif entry.is_dir() and _norm(entry.path) not in protected:
+            elif entry.is_dir() and not _is_protected(entry, protected):
                 total += get_dir_size(entry.path, protected, cutoff)
         except OSError:
             continue
@@ -109,7 +123,7 @@ def _remove_and_measure(path, protected=frozenset(), cutoff=None):
                 if not _is_recent(info, cutoff):
                     os.remove(entry.path)
                     total += info.st_size
-            elif entry.is_dir() and _norm(entry.path) not in protected:
+            elif entry.is_dir() and not _is_protected(entry, protected):
                 total += _remove_and_measure(entry.path, protected, cutoff)
         except OSError:
             pass
@@ -183,7 +197,7 @@ def clean_directory(directory_path, progress_callback=None, dry_run=False, min_a
                             os.remove(entry.path)
                         bytes_freed += info.st_size
                 elif entry.is_dir():
-                    if _norm(entry.path) in protected:
+                    if _is_protected(entry, protected):
                         pass
                     elif dry_run:
                         bytes_freed += get_dir_size(entry.path, protected, cutoff)

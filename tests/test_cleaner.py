@@ -177,6 +177,105 @@ def test_clean_directory_progress_counts_protected_entry(tmp_path, monkeypatch):
     assert len(ticks) == 2
 
 
+# --- performance: realpath only when a directory could be protected ----------
+
+def _count_norm(monkeypatch):
+    calls = []
+    real_norm = cleaner._norm
+
+    def counting_norm(path):
+        calls.append(path)
+        return real_norm(path)
+
+    monkeypatch.setattr(cleaner, "_norm", counting_norm)
+    return calls
+
+
+def _scan_calls(calls, root):
+    """_norm calls made while walking root's contents; the root check (is_safe_clean_root)
+    and the system paths it compares against run once per clean and don't count."""
+    prefix = os.path.normcase(str(root)) + os.sep
+    return [p for p in calls if os.path.normcase(str(p)).startswith(prefix)]
+
+
+def _many_dirs(root, count=5):
+    for i in range(count):
+        sub = root / f"pasta{i}" / "dentro"
+        sub.mkdir(parents=True)
+        (sub / "f.tmp").write_bytes(b"a" * 3)
+
+
+def test_not_frozen_never_resolves_real_paths(tmp_path, monkeypatch):
+    import sys
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    _many_dirs(tmp_path)
+    calls = _count_norm(monkeypatch)
+
+    assert clean_directory(tmp_path, dry_run=True) == 15
+    assert clean_directory(tmp_path) == 15
+    assert _scan_calls(calls, tmp_path) == []
+
+
+def test_frozen_resolves_only_dirs_named_like_meipass(tmp_path, monkeypatch):
+    mei, _ = _frozen_tree(tmp_path, monkeypatch)
+    _many_dirs(tmp_path)
+    calls = _count_norm(monkeypatch)
+
+    clean_directory(tmp_path, dry_run=True)
+
+    # one call builds the protected set, one confirms the _MEI123 entry
+    scanned = _scan_calls(calls, tmp_path)
+    assert len(scanned) == 2
+    assert all(os.path.basename(p).lower() == "_mei123" for p in scanned)
+
+
+def test_get_dir_size_skips_nested_protected_dir(tmp_path):
+    mei = tmp_path / "a" / "_MEI999"
+    mei.mkdir(parents=True)
+    (mei / "lib.zip").write_bytes(b"x" * 100)
+    (tmp_path / "a" / "keep.tmp").write_bytes(b"y" * 7)
+
+    assert get_dir_size(tmp_path, {cleaner._norm(mei)}) == 7
+
+
+def test_remove_and_measure_keeps_nested_protected_dir(tmp_path):
+    mei = tmp_path / "a" / "_MEI999"
+    mei.mkdir(parents=True)
+    (mei / "lib.zip").write_bytes(b"x" * 100)
+    (tmp_path / "a" / "drop.tmp").write_bytes(b"y" * 7)
+
+    freed = cleaner._remove_and_measure(tmp_path / "a", {cleaner._norm(mei)})
+
+    assert freed == 7
+    assert (mei / "lib.zip").exists()
+    assert not (tmp_path / "a" / "drop.tmp").exists()
+
+
+def test_protection_matches_meipass_in_other_case(tmp_path, monkeypatch):
+    import sys
+    mei = tmp_path / "_MEI555"
+    mei.mkdir()
+    (mei / "base_library.zip").write_bytes(b"x" * 100)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(mei).upper(), raising=False)
+
+    clean_directory(tmp_path)
+
+    assert (mei / "base_library.zip").exists()
+
+
+def test_same_name_elsewhere_is_not_protected(tmp_path, monkeypatch):
+    mei, _ = _frozen_tree(tmp_path, monkeypatch)
+    twin = tmp_path / "outra" / "_MEI123"
+    twin.mkdir(parents=True)
+    (twin / "velho.tmp").write_bytes(b"z" * 4)
+
+    clean_directory(tmp_path)
+
+    assert (mei / "base_library.zip").exists()
+    assert not twin.exists()
+
+
 # --- command cleanups ---
 
 def _fake_cleanup(monkeypatch, measure, clean, executable="npm"):

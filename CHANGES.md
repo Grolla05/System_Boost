@@ -1,5 +1,22 @@
 # Changes
 
+## Varredura de pastas mais rápida (realpath só quando necessário)
+
+- Medição (`cProfile` em `python main.py clean --dry-run -y --no-drivers --no-sound`): ~70% do tempo estava em `get_dir_size`, quase metade disso em `_norm()` → `os.path.realpath()`, chamado para **cada subpasta** (19 mil chamadas no `%TEMP%` de teste). No Windows, `realpath` abre um handle por chamada (`nt._getfinalpathname`). Rodando como `python main.py` o conjunto de protegidos é vazio, então esse custo era todo desperdiçado; no `.exe` ele só protege a pasta `_MEIxxxx` do PyInstaller.
+- `backend/cleaner.py`
+  - Novo helper `_is_protected(entry, protected)`: retorna `False` na hora se `protected` está vazio; senão compara `normcase(entry.name)` com o nome final de cada caminho protegido e só chama `_norm()` (realpath) quando o nome bate. A pasta `_MEIxxxx` é criada pelo PyInstaller com nome longo, que é o que o `scandir` devolve; o realpath final continua confirmando o caminho completo (nomes curtos 8.3, maiúsculas/minúsculas).
+  - `get_dir_size`, `_remove_and_measure` e `clean_directory` usam `_is_protected` no lugar de `_norm(entry.path) in protected`. `is_safe_clean_root` continua com `_norm` (roda uma vez por pasta raiz).
+- `tests/test_cleaner.py`: 6 testes novos
+  - fora do `.exe`, a varredura (limpeza e dry-run) não chama `_norm` para nada dentro da pasta;
+  - no `.exe`, `_norm` só roda para montar o conjunto e para a entrada `_MEI123`;
+  - pasta protegida aninhada é ignorada em `get_dir_size` e preservada em `_remove_and_measure`;
+  - `_MEIPASS` em outra caixa de letras continua protegido;
+  - pasta com o mesmo nome em outro lugar (`outra/_MEI123`) **não** é protegida e é apagada.
+  - Os 2 testes de contagem falham sem a correção e passam com ela.
+- Resultado (mesmo `%TEMP%`, 1,19 GiB, cache quente): `get_dir_size` de **3,2 s → 1,2 s** (~2,8×), com ou sem pasta protegida. Com cache frio a diferença foi maior (11,3 s antes).
+- Avaliação de Rust: depois da correção o tempo restante é o próprio `scandir` do Windows; um port economizaria menos de 1 s e exigiria MSVC Build Tools, PyO3/maturin e Rust no CI. Não portado.
+- `pytest`: 543 passed.
+
 ## Documentação reorganizada em módulos
 
 - `docs/`: módulos numerados de 01 a 10, `funcionalidades/` (um documento por feature) e `modulos/` (um por área do código), no modelo do OhmFlow. `docs/funcionamento.md` foi dividido entre eles.
