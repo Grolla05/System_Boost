@@ -29,7 +29,7 @@ flowchart LR
 
 Duas escolhas de segurança valem para o arquivo inteiro: `permissions: contents: read` limita o que o workflow pode fazer, e as actions são fixadas por **SHA do commit**, para que uma tag alterada não mude o que roda. Ao atualizar uma action, troque o SHA e mantenha o comentário com a versão.
 
-O CI não publica Releases nem gera o instalador. Isso é feito à mão, como descrito na seção 4.
+O CI roda em `push` e `pull_request` para `main` e `Grolla`. Releases saem do [release.yml](../.github/workflows/release.yml) (seção 4) e as dependências são atualizadas pelo [Dependabot](../.github/dependabot.yml) (seção 5).
 
 ## 2. O instalador em Inno Setup
 
@@ -51,15 +51,34 @@ O [installer.iss](../installer.iss) descreve o instalador. A Tabela 2 reúne as 
 
 As entradas `postinstall` do Inno Setup rodam como o usuário original, sem elevação. Como o exe exige Administrador, um `CreateProcess` direto falharia com o erro 740. Abrir pelo atalho com `shellexec` dispara o UAC normalmente.
 
-## 4. Publicar uma versão
+## 4. Release e atualização automática
 
-Ainda não há Releases publicadas nem tags no repositório. O processo manual é:
+O fluxo é o mesmo do J.A.R.V.I.S. Cada merge na `main` dispara o [release.yml](../.github/workflows/release.yml):
 
-1. Atualize `version` em [pyproject.toml](../pyproject.toml), a única fonte da versão.
-2. Confira que o `main` está verde no CI.
-3. Rode `python installer.py`. Assine definindo `SYSTEM_BOOST_SIGN_THUMBPRINT`, se tiver certificado.
-4. Teste o instalador e o desinstalador em uma máquina de teste.
-5. Crie uma tag e publique uma Release com `dist/System Boost Setup.exe`.
+```mermaid
+flowchart LR
+    A["merge na main"] --> B["ruff + pytest"] --> C["próxima versão<br/>(VERSION + tags)"] --> D["python installer.py"]
+    D --> E["release/test_setup.ps1"] --> F["release/sign_release.py<br/>(.minisig)"] --> G["Release vX.Y.Z"] --> H["VERSION de volta<br/>na main e na Grolla"]
+```
+
+**Figura 2 — Pipeline de release**
+
+- **Versão.** `VERSION` define major.minor; o patch sobe sozinho a partir da última tag `vX.Y.*`. Para subir minor/major, edite `VERSION` para `X.Y.0` no PR.
+- **Assets.** `SystemBoost-Setup.exe` e `SystemBoost-Setup.exe.minisig`. O GitHub publica o SHA-256 de cada asset (`digest`).
+- **Ensaio.** `workflow_dispatch` em outra branch gera, testa e assina o setup, guarda como artifact de 7 dias e não cria tag nem Release.
+- **Segredo.** O environment `release` guarda `MINISIGN_SECRET_KEY`. Sem ele a assinatura falha e nenhum Release sai.
+
+No app instalado, [backend/updater.py](../backend/updater.py) consulta o último Release ao abrir o menu (cache de 6 h). Com versão nova, a tela **ATUALIZAÇÃO DISPONÍVEL!!** pergunta: Enter baixa o setup, confere tamanho, SHA-256 e a assinatura Minisign contra a `PUBLIC_KEY` embutida, roda `SystemBoost-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE` e fecha o app. O setup espera o exe liberar, substitui na mesma pasta (AppId fixo) e reabre o app, que avisa "Atualizado para a versão X". Esc adia aquela versão por 24 h. Em modo dev (`python main.py` ou `dist/`) nada acontece.
+
+**Configuração inicial (uma vez):**
+
+1. `python release/sign_release.py --generate C:\fora\do\repo\systemboost-release.key` e cole a chave pública em `PUBLIC_KEY` de `backend/updater.py`.
+2. Crie o environment `release` (Settings → Environments) e o secret: `gh secret set MINISIGN_SECRET_KEY --env release < C:\fora\do\repo\systemboost-release.key`.
+3. Em Settings → Actions → General, dê permissão de escrita ao `GITHUB_TOKEN`.
+
+## 5. Dependabot
+
+[.github/dependabot.yml](../.github/dependabot.yml) abre PRs contra a `Grolla`: pip semanal (minor e patch agrupados, majors em PR própria) e GitHub Actions mensal (todas agrupadas; troca SHA e comentário `# vN` juntos).
 
 ---
 

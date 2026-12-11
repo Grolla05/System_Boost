@@ -36,10 +36,12 @@ System_Boost/
 │   └── components/               uma tela ou peça por arquivo
 ├── tests/                        suíte pytest
 ├── build.py                      gera dist/System Boost.exe
-├── installer.py, installer.iss   geram dist/System Boost Setup.exe
+├── installer.py, installer.iss   geram dist/SystemBoost-Setup.exe
 ├── .github/                      CI, modelos de issue/PR e guias
 ├── docs/                         esta documentação
-├── pyproject.toml                versão e configuração de pytest e ruff
+├── VERSION                       versão do app (fonte única; o release.yml grava a publicada)
+├── release/                      sign_release.py (assinatura Minisign) e test_setup.ps1 (smoke test)
+├── pyproject.toml                configuração de pytest e ruff
 ├── requirements*.txt             dependências
 └── README.md, CHANGES.md, LICENSE
 ```

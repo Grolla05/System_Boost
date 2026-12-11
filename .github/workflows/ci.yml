@@ -1,6 +1,12 @@
 name: CI
 
-on: [push, pull_request]
+# Mesmo gatilho do J.A.R.V.I.S: a branch de trabalho (Grolla) e a main. PRs de outras
+# branches para a main também rodam (pull_request: main). Releases: release.yml.
+on:
+  pull_request:
+    branches: [main, Grolla]
+  push:
+    branches: [main, Grolla]
 
 permissions:
   contents: read

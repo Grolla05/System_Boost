@@ -13,6 +13,8 @@ from backend.logger import get_logger, setup_logging
 from backend.drivers import update_all_drivers
 from backend.hardware import get_machine_info
 from backend.restore_point import create_restore_point
+from backend import updater
+from backend.version import read_version
 from frontend.cli import (
     EXIT_CHOICE,
     INFO_CHOICE,
@@ -35,6 +37,8 @@ from frontend.cli import (
     show_level_menu,
     show_level_summary,
     show_level_completion,
+    show_update_available,
+    show_update_notice,
     set_sound_enabled,
     apply_palette,
 )
@@ -44,7 +48,7 @@ log = get_logger("main")
 PATH_CHOICES = (
     "User Temp", "System Temp", "Prefetch", "SquirrelTemp", "Gradle Cache", "Go Build Cache", "User Cache",
 )
-COMMANDS = ("menu", "clean", "list", "apply", "undo", "info")
+COMMANDS = ("menu", "clean", "list", "apply", "undo", "info", "update", "version")
 
 
 def parse_args(argv=None):
@@ -85,6 +89,14 @@ def parse_args(argv=None):
     undo_parser = subparsers.add_parser("undo", help="Desfaz um ajuste aplicado")
     undo_parser.add_argument("tweak_id", nargs="?")
     undo_parser.add_argument("--all", action="store_true")
+
+    update_parser = subparsers.add_parser("update", help="Atualiza pelo último Release do GitHub")
+    update_mode = update_parser.add_mutually_exclusive_group()
+    update_mode.add_argument("--check", action="store_true", help="Só verifica se há versão nova")
+    update_mode.add_argument("--enable", action="store_true", help="Liga a verificação automática ao abrir o menu")
+    update_mode.add_argument("--disable", action="store_true", help="Desliga a verificação automática")
+
+    subparsers.add_parser("version", help="Mostra a versão instalada")
 
     args = parser.parse_args(argv)
     if args.command == "undo" and not args.all and not args.tweak_id:
@@ -231,12 +243,38 @@ def _run_undo_flow(args):
     show_undo_results(results, wait=not args.yes)
 
 
+def _offer_update(args):
+    """Start of the guided menu: report a finished update, then offer a newer Release.
+
+    Returns True when the setup was launched: the menu must quit so it can replace the exe.
+    Skipped with -y (scripted runs) and outside the installed exe.
+    """
+    if args.yes or not updater.installed():
+        return False
+    updater.announce_result(show_update_notice)
+    with console.status("[accent]Procurando atualização...[/accent]"):
+        available = updater.check_available()
+    if not available:
+        return False
+    if not show_update_available(available["current"], available["version"]):
+        log.info("update: v%s adiada pelo usuário", available["version"])
+        updater.snooze(available["version"])
+        return False
+    updater.clear_snooze()
+    status = updater.install_latest(show_update_notice)
+    log.info("update: status=%s", status)
+    return status == "installing"
+
+
 def cmd_menu(args):
     """Runs the guided flow: welcome -> level menu -> confirm -> execute -> completion.
 
     The menu's last two options show the machine spec sheet and revert applied tweaks; both
     return to the menu. ESC on the completion screen loops back to the level menu; Enter (or -y) exits.
     """
+    if _offer_update(args):
+        return
+
     show_welcome(skip_wait=args.yes)
 
     machine_info = None  # read lazily, once: the PowerShell/CIM query takes a couple of seconds
@@ -366,9 +404,52 @@ def cmd_undo(args):
         sys.exit(1)
 
 
+def cmd_version(args):
+    """Prints the installed version (VERSION bundled in the exe)."""
+    print(read_version())
+
+
+_UPDATE_MESSAGES = {
+    "dev": "Modo desenvolvimento: atualize pelo git (o auto-update vale só para o app instalado).",
+    "disabled": "Atualização automática desligada. Ligue com: update --enable",
+    "unknown-version": "Versão instalada desconhecida; reinstale pelo último Release.",
+    "no-release": "Nenhum Release publicado ainda.",
+    "up-to-date": "Você já está na versão mais recente.",
+}
+
+
+def cmd_update(args):
+    """update: install the latest Release; --check only reports; --enable/--disable toggle it."""
+    if args.enable or args.disable:
+        on = bool(args.enable)
+        if updater.set_enabled(on):
+            show_tweak_success(f"Atualização automática {'ligada' if on else 'desligada'}.")
+        else:
+            show_tweak_error("Não consegui gravar a preferência de atualização.")
+            sys.exit(1)
+        return
+    if args.check:
+        with console.status("[accent]Procurando atualização...[/accent]"):
+            available = updater.check_available(use_cache=False)
+        if available:
+            show_update_notice(f"Versão {available['version']} disponível (instalada: {available['current']}).")
+        else:
+            show_update_notice(f"Nenhuma versão nova (instalada: {read_version()}).")
+        return
+    status = updater.install_latest(show_update_notice)
+    log.info("update: status=%s", status)
+    if status == "installing":
+        sys.exit(0)
+    if status in _UPDATE_MESSAGES:
+        show_update_notice(_UPDATE_MESSAGES[status])
+        return
+    sys.exit(1)
+
+
 _DISPATCH = {
     "menu": cmd_menu, "clean": cmd_clean, "list": cmd_list,
     "apply": cmd_apply, "undo": cmd_undo, "info": cmd_info,
+    "update": cmd_update, "version": cmd_version,
 }
 
 

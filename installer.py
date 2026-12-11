@@ -15,6 +15,7 @@ DIST_DIR = ROOT / "dist"
 EXECUTABLE_PATH = DIST_DIR / "System Boost.exe"
 INSTALLER_SCRIPT = ROOT / "installer.iss"
 COMPILER_ENV_VAR = "INNO_SETUP_COMPILER"
+SETUP_NAME = "SystemBoost-Setup.exe"  # Release asset name read by backend/updater.py
 
 
 class InstallerError(RuntimeError):
@@ -103,7 +104,7 @@ def build_installer(build_executable=True):
     except subprocess.CalledProcessError as exc:
         raise InstallerError(f"Inno Setup failed with exit code {exc.returncode}.") from exc
 
-    output = DIST_DIR / "System Boost Setup.exe"
+    output = DIST_DIR / SETUP_NAME
     if not output.is_file():
         raise InstallerError(f"Inno Setup completed without producing {output}.")
     print(f"Installer created: {output}")

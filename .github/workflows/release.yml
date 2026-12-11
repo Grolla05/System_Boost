@@ -1,0 +1,143 @@
+name: Release
+
+# Cada merge na main (push na main) gera um Release novo com dois assets:
+# dist/SystemBoost-Setup.exe, o instalador (exe PyInstaller + Inno Setup), e
+# SystemBoost-Setup.exe.minisig, a assinatura que o updater confere
+# (backend/updater.py). Versão: VERSION define major.minor; o patch sobe sozinho
+# a partir da última tag vX.Y.* (sem tag ainda, usa o patch do VERSION). Depois
+# do Release, o CI grava a versão publicada de volta no VERSION da main e da
+# Grolla (commit do github-actions[bot]). Para subir o minor/major, edite o
+# VERSION para X.Y.0 no PR: o release sai exatamente com essa versão.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Dois merges seguidos não podem calcular a mesma tag
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # criar tag e Release, gravar o VERSION (nada além disso)
+
+jobs:
+  release:
+    name: Instalador (Windows) e Release
+    runs-on: windows-latest
+    # Environment `release`: guarda o secret MINISIGN_SECRET_KEY e pode exigir
+    # aprovação manual antes de rodar (Settings -> Environments -> release).
+    # Sem ele o passo de assinatura falha e nenhum Release sai.
+    environment: release
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout (com tags)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+
+      - name: Lint e testes (gate do release)
+        run: |
+          pip install -r requirements-dev.txt
+          ruff check .
+          if ($LASTEXITCODE -ne 0) { throw "ruff falhou" }
+          pytest -q
+          if ($LASTEXITCODE -ne 0) { throw "testes falharam" }
+
+      - name: Próxima versão
+        id: versao
+        run: |
+          $base = (Get-Content VERSION -Raw).Trim()
+          if ($base -notmatch '^(\d+)\.(\d+)\.(\d+)$') { throw "VERSION invalido: '$base' (use X.Y.Z)" }
+          $mm = "$($Matches[1]).$($Matches[2])"
+          $patchBase = [int]$Matches[3]
+          $patches = @(git tag --list "v$mm.*" | ForEach-Object {
+            if ($_ -match "^v$([regex]::Escape($mm))\.(\d+)$") { [int]$Matches[1] }
+          })
+          $patch = if ($patches.Count) { [math]::Max(($patches | Measure-Object -Maximum).Maximum + 1, $patchBase) } else { $patchBase }
+          $v = "$mm.$patch"
+          Write-Host "Versao: $v"
+          "versao=$v" >> $env:GITHUB_OUTPUT
+
+      # build.py lê o VERSION (recurso de versão do exe + cópia embutida que o
+      # updater lê) e o installer.py passa a mesma versão ao Inno Setup
+      - name: Gravar a versão no VERSION (pasta do build)
+        run: Set-Content -Path VERSION -Value '${{ steps.versao.outputs.versao }}' -NoNewline -Encoding ascii
+
+      - name: Instalar Inno Setup 6
+        run: choco install innosetup -y --no-progress
+
+      - name: Gerar System Boost.exe e SystemBoost-Setup.exe
+        run: |
+          python installer.py
+          if ($LASTEXITCODE -ne 0) { throw "installer.py falhou ($LASTEXITCODE)" }
+
+      - name: Testar instalar / rodar / desinstalar
+        run: ./release/test_setup.ps1 -Versao ${{ steps.versao.outputs.versao }}
+
+      # Assinatura Minisign (Ed25519). O app instalado só roda um setup cuja
+      # assinatura confere com a PUBLIC_KEY embutida em backend/updater.py;
+      # o script também confere contra ela antes de seguir.
+      - name: Assinar o setup (SystemBoost-Setup.exe.minisig)
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+        run: |
+          python release/sign_release.py dist/SystemBoost-Setup.exe --version ${{ steps.versao.outputs.versao }}
+          if ($LASTEXITCODE -ne 0) { throw "assinatura falhou ($LASTEXITCODE)" }
+
+      # Fora da main (workflow_dispatch em outra branch) é um ensaio: gera e
+      # testa o setup, guarda como artifact, mas não cria tag nem Release
+      - name: Guardar setup do ensaio (artifact)
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: SystemBoost-Setup-ensaio
+          path: |
+            dist/SystemBoost-Setup.exe
+            dist/SystemBoost-Setup.exe.minisig
+          retention-days: 7
+
+      - name: Publicar Release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: v${{ steps.versao.outputs.versao }}
+          target_commitish: ${{ github.sha }}
+          name: System Boost v${{ steps.versao.outputs.versao }}
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            dist/SystemBoost-Setup.exe
+            dist/SystemBoost-Setup.exe.minisig
+          fail_on_unmatched_files: true
+
+      # Sem isto o VERSION do repositório ficava parado: a versão só existia na
+      # tag e no instalador. Grava pela API (sem checkout, a pasta do build não
+      # muda). Commit feito com o GITHUB_TOKEN não dispara outro workflow, então
+      # não há release em loop. Falhar aqui não desfaz o Release: só fica o aviso.
+      - name: Gravar a versão publicada no VERSION (main e Grolla)
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSAO: ${{ steps.versao.outputs.versao }}
+        run: |
+          $repo = "${{ github.repository }}"
+          $conteudo = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($env:VERSAO))
+          foreach ($branch in 'main', 'Grolla') {
+            $atual = gh api "repos/$repo/contents/VERSION?ref=$branch" | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0) { Write-Warning "VERSION não lido na $branch"; continue }
+            $texto = [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($atual.content)).Trim()
+            if ($texto -eq $env:VERSAO) { Write-Host "$branch já está em $env:VERSAO"; continue }
+            gh api -X PUT "repos/$repo/contents/VERSION" `
+              -f message="chore(release): VERSION $env:VERSAO [skip ci]" `
+              -f content="$conteudo" -f sha="$($atual.sha)" -f branch="$branch" | Out-Null
+            if ($LASTEXITCODE -ne 0) { Write-Warning "Não consegui gravar o VERSION na $branch" }
+            else { Write-Host "VERSION da $branch: $texto -> $env:VERSAO" }
+          }

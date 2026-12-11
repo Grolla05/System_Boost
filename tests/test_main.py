@@ -446,3 +446,157 @@ def test_machine_reaches_the_tweak_step(monkeypatch):
     sentinel = object()
 
     assert _run_level_flow(monkeypatch, ["menu", "-y"], sentinel)["machine"] is sentinel
+
+
+# --- version / update (auto-update from GitHub Releases) ------------------------
+
+def test_version_subcommand_prints_version(capsys, monkeypatch):
+    import main
+    monkeypatch.setattr(main, "read_version", lambda: "1.2.3")
+    main.cmd_version(parse_args(["version"]))
+    assert capsys.readouterr().out.strip() == "1.2.3"
+
+
+@pytest.mark.parametrize("argv,attr", [
+    (["update"], None), (["update", "--check"], "check"),
+    (["update", "--enable"], "enable"), (["update", "--disable"], "disable"),
+])
+def test_update_subcommand_flags(argv, attr):
+    args = parse_args(argv)
+    assert args.command == "update"
+    for name in ("check", "enable", "disable"):
+        assert getattr(args, name) is (name == attr)
+
+
+def test_update_flags_are_mutually_exclusive():
+    with pytest.raises(SystemExit):
+        parse_args(["update", "--enable", "--disable"])
+
+
+def test_update_and_version_are_not_rerouted_to_clean():
+    assert parse_args(["update", "--check"]).command == "update"
+    assert parse_args(["version"]).command == "version"
+
+
+def _fake_updater(monkeypatch, available=None, status="installing", installed=True):
+    import main
+    calls = {"snooze": [], "install": 0, "clear": 0, "announce": 0, "enabled": []}
+
+    class U:
+        @staticmethod
+        def installed():
+            return installed
+
+        @staticmethod
+        def announce_result(notify):
+            calls["announce"] += 1
+
+        @staticmethod
+        def check_available(**kw):
+            calls["check_kw"] = kw
+            return available
+
+        @staticmethod
+        def snooze(version):
+            calls["snooze"].append(version)
+
+        @staticmethod
+        def clear_snooze():
+            calls["clear"] += 1
+
+        @staticmethod
+        def install_latest(notify):
+            calls["install"] += 1
+            return status
+
+        @staticmethod
+        def set_enabled(on):
+            calls["enabled"].append(on)
+            return True
+
+        @staticmethod
+        def is_enabled():
+            return True
+
+    monkeypatch.setattr(main, "updater", U)
+    monkeypatch.setattr(main, "show_update_notice", lambda msg: None)
+    return calls
+
+
+def test_offer_update_enter_installs_and_tells_menu_to_quit(monkeypatch):
+    import main
+    calls = _fake_updater(monkeypatch, available={"version": "1.2.0", "current": "1.0.0"})
+    monkeypatch.setattr(main, "show_update_available", lambda cur, new: True)
+    assert main._offer_update(parse_args(["menu"])) is True
+    assert calls["install"] == 1 and calls["clear"] == 1 and calls["announce"] == 1
+
+
+def test_offer_update_esc_snoozes_and_continues(monkeypatch):
+    import main
+    calls = _fake_updater(monkeypatch, available={"version": "1.2.0", "current": "1.0.0"})
+    monkeypatch.setattr(main, "show_update_available", lambda cur, new: False)
+    assert main._offer_update(parse_args(["menu"])) is False
+    assert calls["snooze"] == ["1.2.0"] and calls["install"] == 0
+
+
+def test_offer_update_failed_install_continues_to_menu(monkeypatch):
+    import main
+    _fake_updater(monkeypatch, available={"version": "1.2.0", "current": "1.0.0"}, status="failed")
+    monkeypatch.setattr(main, "show_update_available", lambda cur, new: True)
+    assert main._offer_update(parse_args(["menu"])) is False
+
+
+def test_offer_update_nothing_new_or_scripted_or_dev(monkeypatch):
+    import main
+    monkeypatch.setattr(main, "show_update_available", lambda *a: pytest.fail("não deve mostrar"))
+    _fake_updater(monkeypatch, available=None)
+    assert main._offer_update(parse_args(["menu"])) is False
+    calls = _fake_updater(monkeypatch, available={"version": "1.2.0", "current": "1.0.0"})
+    assert main._offer_update(parse_args(["menu", "-y"])) is False
+    assert calls["announce"] == 0
+    _fake_updater(monkeypatch, available={"version": "1.2.0", "current": "1.0.0"}, installed=False)
+    assert main._offer_update(parse_args(["menu"])) is False
+
+
+def test_menu_quits_right_after_starting_update(monkeypatch):
+    import main
+    monkeypatch.setattr(main, "_offer_update", lambda args: True)
+    monkeypatch.setattr(main, "show_welcome", lambda **kw: pytest.fail("menu deve sair para o setup rodar"))
+    main.cmd_menu(parse_args(["menu"]))
+
+
+def test_cmd_update_enable_disable(monkeypatch):
+    import main
+    calls = _fake_updater(monkeypatch)
+    main.cmd_update(parse_args(["update", "--disable"]))
+    main.cmd_update(parse_args(["update", "--enable"]))
+    assert calls["enabled"] == [False, True]
+
+
+def test_cmd_update_check_bypasses_cache(monkeypatch):
+    import main
+    calls = _fake_updater(monkeypatch, available=None)
+    main.cmd_update(parse_args(["update", "--check"]))
+    assert calls["check_kw"]["use_cache"] is False
+
+
+def test_cmd_update_installs_and_exits(monkeypatch):
+    import main
+    calls = _fake_updater(monkeypatch, status="installing")
+    with pytest.raises(SystemExit) as exc:
+        main.cmd_update(parse_args(["update"]))
+    assert exc.value.code == 0 and calls["install"] == 1
+
+
+def test_cmd_update_reports_failure_exit_code(monkeypatch):
+    import main
+    _fake_updater(monkeypatch, status="failed")
+    with pytest.raises(SystemExit) as exc:
+        main.cmd_update(parse_args(["update"]))
+    assert exc.value.code == 1
+
+
+def test_cmd_update_up_to_date_returns_normally(monkeypatch):
+    import main
+    _fake_updater(monkeypatch, status="up-to-date")
+    main.cmd_update(parse_args(["update"]))

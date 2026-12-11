@@ -1,5 +1,4 @@
-﻿import re
-from pathlib import Path
+﻿from pathlib import Path
 
 import pytest
 
@@ -30,10 +29,16 @@ def test_build_command_embeds_version_resource():
     assert "--version-file=somewhere/version_info.txt" in cmd
 
 
-def test_project_version_matches_pyproject():
-    declared = re.search(r'^version\s*=\s*"([^"]+)"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"), re.M).group(1)
+def test_project_version_comes_from_version_file():
+    declared = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
     assert build.project_version() == declared
+
+
+def test_build_command_bundles_version_file_for_the_updater():
+    cmd = build.build_command("version_info.txt")
+
+    assert f"--add-data={ROOT / 'VERSION'}{build.os.pathsep}." in cmd
 
 
 @pytest.mark.parametrize("version,expected", [
