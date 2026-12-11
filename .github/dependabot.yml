@@ -1,0 +1,28 @@
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    target-branch: "Grolla"
+    schedule:
+      interval: "weekly"
+    # Lê requirements.txt, requirements-build.txt e requirements-dev.txt.
+    open-pull-requests-limit: 5
+    labels: ["dependencies", "python"]
+    groups:
+      python-minor-patch:
+        update-types: ["minor", "patch"]
+      # Majors ficam de fora do grupo de propósito — vêm em PR separada,
+      # porque merecem revisão manual (podem quebrar comportamento).
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "Grolla"
+    schedule:
+      interval: "monthly"
+    labels: ["dependencies", "ci"]
+    groups:
+      github-actions:
+        update-types: ["minor", "patch", "major"]
+        # Actions costumam ser mais seguras de agrupar até em majors —
+        # são bumps de infraestrutura de CI, não de runtime da aplicação.
+        # As actions são fixadas por SHA (# vN): o Dependabot troca SHA e comentário juntos.

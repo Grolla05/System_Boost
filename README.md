@@ -41,7 +41,7 @@ pip install -r requirements.txt
 python main.py
 ```
 
-**Gerar o instalador:** com o [Inno Setup 6](https://jrsoftware.org/isinfo.php) instalado, rode `python installer.py`. O resultado é `dist/System Boost Setup.exe`, que não exige Python na máquina de destino. O passo a passo está em [docs/05-build-e-ambiente.md](docs/05-build-e-ambiente.md).
+**Gerar o instalador:** com o [Inno Setup 6](https://jrsoftware.org/isinfo.php) instalado, rode `python installer.py`. O resultado é `dist/SystemBoost-Setup.exe`, que não exige Python na máquina de destino. O passo a passo está em [docs/05-build-e-ambiente.md](docs/05-build-e-ambiente.md).
 
 ## ⌨️ Comandos
 

@@ -66,7 +66,7 @@ A Figura 1 mostra as etapas do `build.py`.
 flowchart TD
     A["Exe antigo aberto?"] -- "sim" --> X["Aborta com instrução"]
     A -- "não" --> B["Instala requirements-build.txt"]
-    B --> C["Gera o recurso de versão<br/>(de pyproject.toml)"]
+    B --> C["Gera o recurso de versão<br/>(de VERSION)"]
     C --> D["PyInstaller<br/>--onefile --console --uac-admin"]
     D --> E{"SYSTEM_BOOST_SIGN_THUMBPRINT<br/>definida?"}
     E -- "não" --> F["dist/System Boost.exe sem assinatura"]
@@ -81,7 +81,7 @@ O exe gerado:
 
 - **Sempre pede Administrador** ao abrir (manifesto `requireAdministrator`).
 - Traz `System Boost by Felipe Grolla` em **Propriedades → Detalhes**.
-- Lê a versão de `pyproject.toml`, a única fonte da versão.
+- Lê a versão de `VERSION`, a única fonte da versão, e embute o próprio arquivo no exe (`--add-data`), de onde `backend/version.py` a lê.
 
 ## 6. Assinatura e o "Editor desconhecido"
 
@@ -100,7 +100,7 @@ python build.py
 python installer.py
 ```
 
-O script localiza o `ISCC.exe`, roda o `build.py`, compila o `installer.iss` e confere o resultado. O instalador sai em `dist/System Boost Setup.exe`. Para empacotar um exe já construído:
+O script localiza o `ISCC.exe`, roda o `build.py`, compila o `installer.iss` e confere o resultado. O instalador sai em `dist/SystemBoost-Setup.exe` (nome que o auto-update procura no Release). Para empacotar um exe já construído:
 
 ```bash
 python installer.py --skip-build

@@ -10,7 +10,9 @@
 
 ### Pelo instalador
 
-Execute `System Boost Setup.exe`. Ele pede Administrador, instala em `Program Files`, remove uma cópia antiga por usuário (se houver), cria atalhos no menu Iniciar e na área de trabalho e registra o desinstalador. Python e dependências já vêm dentro do executável.
+Baixe `SystemBoost-Setup.exe` do [último Release](https://github.com/Grolla05/System_Boost/releases/latest) e execute. Ele pede Administrador, instala em `Program Files`, remove uma cópia antiga por usuário (se houver), cria atalhos no menu Iniciar e na área de trabalho e registra o desinstalador. Python e dependências já vêm dentro do executável.
+
+**Atualização automática.** Ao abrir o menu guiado, o app consulta o último Release do GitHub. Havendo versão nova, mostra **ATUALIZAÇÃO DISPONÍVEL!!**: Enter baixa o setup, confere SHA-256 e assinatura, instala em silêncio e reabre o app; Esc adia aquela versão por 24 h. Pela linha de comando: `update` instala, `update --check` só verifica, `update --disable`/`--enable` desliga/liga a checagem, `version` mostra a versão instalada.
 
 Ainda não há versão publicada na página de Releases do GitHub. Para obter o instalador, gere-o seguindo [05 — Build e ambiente](05-build-e-ambiente.md).
 

@@ -1,6 +1,7 @@
 [project]
 name = "system-boost"
-version = "0.1.0"
+# Version lives in the VERSION file (read by build.py and backend/version.py; written by release.yml)
+dynamic = ["version"]
 description = "Windows CLI that cleans temporary files and applies reversible tweaks"
 requires-python = ">=3.11"
 license = { text = "MIT" }

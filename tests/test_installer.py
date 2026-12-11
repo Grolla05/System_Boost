@@ -76,7 +76,7 @@ def test_build_runs_executable_then_installer_build(monkeypatch, tmp_path):
     def fake_check_call(command, **kwargs):
         calls.append(command)
         if command[0] == "ISCC.exe":
-            (dist / "System Boost Setup.exe").write_bytes(b"setup")
+            (dist / "SystemBoost-Setup.exe").write_bytes(b"setup")
 
     monkeypatch.setattr(installer.subprocess, "check_call", fake_check_call)
 

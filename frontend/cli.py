@@ -14,6 +14,7 @@ from .components.level_completion import display_level_completion
 from .components.driver_progress import format_driver_summary
 from .components.machine_info import display_machine_info
 from .components.live_log import MissionLog
+from .components.update_screen import display_update_available, display_update_notice
 
 from .audio import set_sound_enabled, is_sound_enabled
 from .palettes import (
@@ -90,6 +91,13 @@ def show_undo_results(results, wait=True):
 
 def show_machine_info(info, wait=False):
     display_machine_info(console, info, wait=wait)
+
+def show_update_available(current, latest):
+    """'ATUALIZAÇÃO DISPONÍVEL!!' screen: True = install (Enter), False = snooze 24 h (Esc)."""
+    return display_update_available(console, current, latest)
+
+def show_update_notice(message):
+    display_update_notice(console, message)
 
 def show_level_menu():
     return display_level_menu(console)

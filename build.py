@@ -46,12 +46,17 @@ VSVersionInfo(
 """
 
 
+ROOT = os.path.dirname(os.path.abspath(__file__))
+VERSION_FILE = os.path.join(ROOT, "VERSION")
+
+
 def project_version():
-    """Reads the version declared in pyproject.toml (single source of truth)."""
-    root = os.path.dirname(os.path.abspath(__file__))
-    with open(os.path.join(root, "pyproject.toml"), encoding="utf-8") as f:
-        match = re.search(r'^version\s*=\s*"([^"]+)"', f.read(), re.M)
-    return match.group(1) if match else "0.0.0"
+    """Reads VERSION (single source of truth; the release workflow writes the published version)."""
+    try:
+        with open(VERSION_FILE, encoding="utf-8") as f:
+            return f.read().strip() or "0.0.0"
+    except OSError:
+        return "0.0.0"
 
 
 def version_tuple(version):
@@ -84,6 +89,7 @@ def build_command(version_file):
     # --clean: clean cache
     # --noconfirm: overwrite existing
     # --distpath: output directory
+    # --add-data: VERSION travels inside the exe; backend/version.py reads it from sys._MEIPASS
     return [
         sys.executable,
         "-m",
@@ -92,6 +98,7 @@ def build_command(version_file):
         "--console",
         "--uac-admin",
         f"--version-file={version_file}",
+        f"--add-data={VERSION_FILE}{os.pathsep}.",
         f"--name={APP_NAME}",
         "--clean",
         "--noconfirm",
