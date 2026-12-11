@@ -1,3 +1,3 @@
 rich~=15.0
 requests~=2.34       # auto-update: GitHub Releases API + download do setup (backend/updater.py)
-cryptography~=50.0   # Ed25519: confere a assinatura Minisign do setup (backend/minisign.py)
+cryptography~=51.0   # Ed25519: confere a assinatura Minisign do setup (backend/minisign.py)
