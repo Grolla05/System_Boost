@@ -40,7 +40,7 @@ MAX_SIG_BYTES = 4096
 # Minisign public key of the CI (the secret one lives only in the MINISIGN_SECRET_KEY secret of
 # the `release` environment). Generate with `python release/sign_release.py --generate <file>`.
 # Rotating it = change this line in a Release signed with the OLD key. Empty: updates refused.
-PUBLIC_KEY = ""
+PUBLIC_KEY = "RWQClQnHnlFPzj0TuXC44M0xE8xTQCPa1viOpIZ9okfES6JZmDqJYBLP"
 SETUP_ARGS = ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/UPDATE")
 RETRY_DELAYS = (5, 15)  # explicit `update`: the network may be waking up
 HTTP_TIMEOUT = 20
